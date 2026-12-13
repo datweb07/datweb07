@@ -1,6 +1,8 @@
 
 # Hi, my name is Dat ([Quick overview](https://profile-summary-for-github.com/user/datweb07), [Ranking](https://gitranks.com/profile/datweb07))
 
+<img align="right" src="./heart-light.gif" width="320" alt="Heart Particle Animation" />
+
 A student is studying Information Technology at [UEH University](https://www.ueh.edu.vn/)
 
 [![datweb07 on GitRanks: profile](https://gitranks.com/badge/user/datweb07/profile-card.svg)](https://gitranks.com/profile/datweb07)
@@ -10,6 +12,8 @@ A student is studying Information Technology at [UEH University](https://www.ueh
 [![datweb07 on GitRanks: C# rank #37,870 · of 152,702](https://gitranks.com/badge/user/datweb07/language-rank.svg)](https://gitranks.com/profile/datweb07)
 
 [![datweb07 on GitRanks: gitranks Skilled · level 4 of 5](https://gitranks.com/badge/user/datweb07/tier.svg?extra=level)](https://gitranks.com/profile/datweb07)
+
+<br clear="both" />
 
 <p>
   <img src="https://github.com/datweb07/github-stats/blob/master/generated/overview.svg#gh-dark-mode-only">
