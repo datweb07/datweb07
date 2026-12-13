@@ -13,12 +13,6 @@ A student is studying Information Technology at [UEH University](https://www.ueh
 
 <p>
   <img src="https://komarev.com/ghpvc/?username=datweb07&label=Views&color=f43f72&style=flat-square" alt="Profile Views" />
-  <a href="https://profile-summary-for-github.com/user/datweb07" target="_blank">
-    <img src="https://img.shields.io/badge/Quick-Overview-161b22?style=flat-square&logo=github&logoColor=ff6b8b" alt="Quick Overview" />
-  </a>
-  <a href="https://gitranks.com/profile/datweb07" target="_blank">
-    <img src="https://img.shields.io/badge/GitRanks-Profile-161b22?style=flat-square&logo=starship&logoColor=ff6b8b" alt="GitRanks" />
-  </a>
   <img src="https://img.shields.io/badge/UEH-IT%20Student-161b22?style=flat-square&logo=bookstack&logoColor=ff6b8b" alt="UEH University" />
   <img src="https://img.shields.io/badge/Location-Vietnam-161b22?style=flat-square&logo=googlemaps&logoColor=ff6b8b" alt="Vietnam" />
 </p>
