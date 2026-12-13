@@ -1,8 +1,13 @@
 
 # Hi, my name is Dat ([Quick overview](https://profile-summary-for-github.com/user/datweb07), [Ranking](https://gitranks.com/profile/datweb07))
 
-<a href="https://datweb07.github.io/datweb07/heart/"><img align="right" src="https://raw.githubusercontent.com/datweb07/datweb07/main/heart-light.gif#gh-light-mode-only" width="320" alt="Heart Particle Animation" /></a>
-<a href="https://datweb07.github.io/datweb07/heart/"><img align="right" src="https://raw.githubusercontent.com/datweb07/datweb07/main/heart-dark.gif#gh-dark-mode-only" width="320" alt="Heart Particle Animation" /></a>
+<a href="https://datweb07.github.io/datweb07/heart/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/datweb07/datweb07/main/heart-dark.gif" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/datweb07/datweb07/main/heart-light.gif" />
+    <img align="right" src="https://raw.githubusercontent.com/datweb07/datweb07/main/heart-light.gif" width="310" alt="Heart Particle Animation" />
+  </picture>
+</a>
 
 A student is studying Information Technology at [UEH University](https://www.ueh.edu.vn/)
 
