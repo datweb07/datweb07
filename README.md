@@ -1,5 +1,5 @@
 
-# Hi, my name is Dat ([Quick overview](https://profile-summary-for-github.com/user/datweb07), [Ranking](https://gitranks.com/profile/datweb07))
+# Hi, my name is Dat Truong Thanh ([Quick overview](https://profile-summary-for-github.com/user/datweb07), [Ranking](https://gitranks.com/profile/datweb07))
 
 <a href="https://datweb07.github.io/datweb07/heart/">
   <picture>
@@ -10,6 +10,18 @@
 </a>
 
 A student is studying Information Technology at [UEH University](https://www.ueh.edu.vn/)
+
+<p>
+  <img src="https://komarev.com/ghpvc/?username=datweb07&label=Views&color=f43f72&style=flat-square" alt="Profile Views" />
+  <a href="https://profile-summary-for-github.com/user/datweb07" target="_blank">
+    <img src="https://img.shields.io/badge/Quick-Overview-161b22?style=flat-square&logo=github&logoColor=ff6b8b" alt="Quick Overview" />
+  </a>
+  <a href="https://gitranks.com/profile/datweb07" target="_blank">
+    <img src="https://img.shields.io/badge/GitRanks-Profile-161b22?style=flat-square&logo=starship&logoColor=ff6b8b" alt="GitRanks" />
+  </a>
+  <img src="https://img.shields.io/badge/UEH-IT%20Student-161b22?style=flat-square&logo=bookstack&logoColor=ff6b8b" alt="UEH University" />
+  <img src="https://img.shields.io/badge/Location-Vietnam-161b22?style=flat-square&logo=googlemaps&logoColor=ff6b8b" alt="Vietnam" />
+</p>
 
 [![datweb07 on GitRanks: profile](https://gitranks.com/badge/user/datweb07/profile-card.svg)](https://gitranks.com/profile/datweb07)
   
