@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Trái Tim Hạt Đập Nhịp — Particle Heart</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #070811;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #heart-canvas {
+      display: block;
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      cursor: pointer;
+    }
+
+    /* Lớp vignette nhẹ làm tối mềm bốn góc màn hình */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse at 50% 50%,
+          rgba(7, 8, 17, 0) 48%,
+          rgba(4, 5, 12, 0.38) 78%,
+          rgba(1, 2, 7, 0.80) 100%);
+      z-index: 2;
+    }
+
+    /* Dòng chữ mảnh, phát sáng hồng ấm dịu và đập đồng bộ theo nhịp tim */
+    #heart-text {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(1);
+      opacity: 0;
+      z-index: 3;
+      pointer-events: none;
+      white-space: nowrap;
+      font-family: 'Segoe UI Light', 'Helvetica Neue', 'SF Pro Display', system-ui, -apple-system, sans-serif;
+      font-weight: 200;
+      letter-spacing: 0.34em;
+      padding-left: 0.34em;
+      color: #ffd6e4;
+      text-shadow:
+        0 0 8px rgba(240, 76, 124, 0.68),
+        0 0 20px rgba(240, 76, 124, 0.36),
+        0 0 36px rgba(176, 30, 72, 0.24);
+      will-change: transform, opacity;
+    }
+
+    #heart-text .heart-glyph {
+      color: #f45c88;
+      font-weight: 300;
+      text-shadow:
+        0 0 10px rgba(255, 168, 196, 0.85),
+        0 0 22px rgba(240, 76, 124, 0.80);
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="heart-canvas" aria-label="Hiệu ứng trái tim hạt đập nhịp"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <div id="heart-text" aria-hidden="true"></div>
+
+  <script>
+    'use strict';
+
+    // =========================================================================
+    // 1. CẤU HÌNH CHÍNH (Chỉnh trực tiếp các thông số ở đây)
+    // =========================================================================
+
+    // Dòng chữ hiển thị cùng trái tim (để rỗng '' nếu muốn ẩn)
+    const TEXT = '';
+
+    // Nhịp tim (nhịp/phút) — GIẢM số này để đập CHẬM hơn, TĂNG để đập NHANH hơn
+    // Video gốc khoảng ~34 BPM (1.75s/nhịp); đặt 30 BPM (2.0s/nhịp) để chậm rãi, êm ái hơn chút
+    const BPM = 30;
+
+    const CONFIG = {
+      // --- Hiệu ứng xuất hiện 3D lần đầu (chỉ chạy 1 lần duy nhất, nối mượt liền mạch vào nhịp đập đầu tiên) ---
+      INTRO_FLY_DURATION: 1.65,     // Thời gian các hạt bay 3D từ mắt người dùng thẳng vào màn hình (giây)
+      INTRO_BLEND_OVERLAP: 0.50,    // Gối đầu mượt 0.50s cuối pha bay vào nhịp hít phồng đầu tiên (không bị khựng dừng)
+      INTRO_FOCAL_LENGTH: 420,      // Tiêu cự camera 3D (nhỏ hơn = cảm giác lao từ mắt vào mạnh hơn)
+
+      // --- Nhịp đập chuẩn video gốc (phồng êm → co nhịp sắc nét + nhô 3D ở giữa + bung đám chấm đỏ ngoài) ---
+      BPM: BPM,
+      BEAT_SWELL_AMP: 0.085,        // Độ phồng êm lên trước nhịp đập (1.0 → 1.085)
+      BEAT_CONTRACT_AMP: 0.095,     // Độ co gọn viền vào trong ngay lúc đập (1.0 → 0.905)
+      CENTER_BULGE_AMP: 0.90,       // Độ "nhô lên 3D" ở giữa trái tim lúc đập (tăng sáng, phóng to & dâng khối ở tâm)
+      WAVE_DELAY: 0.032,            // Độ trễ lan sóng nhẹ từ tâm ra viền
+      BEAT_GLOW_BOOST: 0.26,        // Độ sáng tăng dịu ở viền khi tim đập
+
+      // --- Độ uốn & dáng hình trái tim (khớp sát đường viền video gốc) ---
+      HEART_SHAPE: {
+        TOP_CURVE: 2.50,            // Độ bo tròn hai cánh trên (2.3–2.8)
+        BOTTOM_CURVE: 1.75,         // Độ đầy thân dưới & mũi tim (1.6–2.1)
+        CLEFT_DEPTH: 4.2,           // Độ sâu khe lõm giữa hai cánh trên (3.8–5.0)
+        HARMONIC_3: 1.4,            // Độ uốn vai trên (1.2–2.0)
+        HARMONIC_4: 0.7,            // Độ gắt mũi dưới (0.4–1.0)
+        ASPECT_Y: 1.14,             // Tỉ lệ cao/rộng chuẩn khung hình video gốc (~1.02:1)
+      },
+
+      // --- Số lượng & phân bố hạt (dày rực tự nhiên + viền chấm đỏ mảnh lúc nghỉ + bung khi đập) ---
+      PARTICLE_COUNT: 17600,        // Tổng hạt máy thường (vẫn giữ 60fps nhờ sprite nhỏ tối ưu)
+      PARTICLE_COUNT_LOW: 7000,     // Tự động giảm trên thiết bị yếu
+      RIM_CORE_RATIO: 0.21,         // 21% hạt viền trái tim dày, sáng hồng san hô rực rỡ
+      INNER_BAND_RATIO: 0.27,       // 27% hạt dải dày mịn phủ sâu vào cánh & thân tim
+      CENTER_FILL_RATIO: 0.21,      // 21% hạt lòng & tâm tim (co dãn & nhô khối 3D rõ rệt lúc đập)
+      REST_FRINGE_RATIO: 0.08,      // 8% hạt chấm đỏ mảnh ôm sát ngay ngoài viền (LUÔN HIỆN lúc đầu)
+      OUTER_BLOOM_RATIO: 0.23,      // 23% quỹ hạt tối đa dành cho lớp bung ngoài
+
+      // --- Chỉnh thủ công độ rộng & độ dày của đám chấm đỏ bung ra khi đập ---
+      OUTER_BLOOM_SPREAD: 0.66,     // Độ rộng/hẹp khi bung ra: giảm (0.45–0.60) để hẹp gọn hơn, tăng (0.85–1.0) để bung rộng hơn
+      OUTER_BLOOM_DENSITY: 0.68,    // Độ dày (số lượng chấm bung): giảm (0.40–0.60) để thưa mảnh hơn, tối đa 1.0 = dày nhất
+      OUTER_BLOOM_DOT_SCALE: 0.84,  // Kích thước từng chấm đỏ khi bung: giảm (0.65–0.80) để chấm nhỏ mịn hơn, 1.0 = to như cũ
+
+      // --- Kích thước & bố cục ---
+      HEART_WIDTH_RATIO: 0.54,      // Cỡ trái tim chính (~54% chiều rộng trên điện thoại 9:16)
+      HEART_MAX_HEIGHT_RATIO: 0.56, // Cỡ cân đối, thoáng đẹp trên màn hình ngang máy tính
+      MAX_DPR: 2,                   // Hỗ trợ màn hình Retina sắc nét
+
+      // --- Hạt (Particle) ---
+      PARTICLE_RADIUS_MIN: 0.85,    // Bán kính chấm nhỏ nhất (px)
+      PARTICLE_RADIUS_MAX: 2.15,    // Bán kính chấm lớn nhất (px)
+      PARTICLE_ALPHA_MIN: 0.55,     // Độ trong suốt nhỏ nhất
+      PARTICLE_ALPHA_MAX: 1.0,      // Độ trong suốt lớn nhất
+      IDLE_NOISE_MIN: 0.45,         // Biên độ rung lấp lánh nhẹ (px)
+      IDLE_NOISE_MAX: 1.35,         // Biên độ rung lấp lánh tối đa (px)
+
+      // --- Bảng màu hồng san hô – đỏ ruby giàu sắc độ & chân thực như video gốc ---
+      COLORS: {
+        BACKGROUND: '#070811',      // Nền đen pha xanh navy đậm ấm
+        INNER: '#ffb0c9',           // Hồng phấn san hô sáng rực rỡ (kim tuyến nổi bật)
+        MIDDLE: '#f24678',          // Hồng dâu giàu sắc độ làm màu chủ đạo
+        OUTER: '#c81c4a',           // Đỏ ruby sâu cho viền chấm đỏ mảnh & quầng bung ngoài
+        GLOW: '#ec4173',            // Màu hào quang hồng dâu ấm
+        TEXT: '#ffd6e4',            // Màu dòng chữ
+      },
+      GLOW_BLUR: 7,                 // Độ mờ hào quang nền
+      TRAIL_ALPHA: 0.84,            // Xóa nền sắc nét lúc chạy bình thường (giữ hạt kim tuyến tròn rõ)
+      INTRO_TRAIL_ALPHA: 0.42,      // Vệt sáng 3D mềm chỉ dùng trong 1.75s hiệu ứng bay từ mắt vào
+
+      // --- Sóng bụi sao phụ & tương tác Click/Chạm ---
+      BEAT_SPRAY_COUNT: 110,        // Số chấm bụi sao bay nhẹ theo nhịp đập rồi tan sạch
+      CLICK_BEAT_BOOST: 0.14,       // Độ bật thêm khi click/chạm màn hình
+      CLICK_BURST_COUNT: 90,        // Số hạt bung nở khi click/chạm
+
+      // --- Dòng chữ ---
+      TEXT: TEXT,
+      TEXT_POSITION: 'below',       // 'below' (phía dưới trái tim) hoặc 'center' (ở giữa)
+    };
+
+    // =========================================================================
+    // 2. HÀM TIỆN ÍCH TOÁN HỌC & ĐƯỜNG CONG TRÁI TIM KHỚP VIDEO
+    // =========================================================================
+
+    const TWO_PI = Math.PI * 2;
+    const HEART_PARAM_WIDTH = 32.0;
+
+    function hexToRgb(hex) {
+      const clean = hex.replace('#', '');
+      const num = parseInt(clean, 16);
+      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+    }
+
+    function lerpRgb(a, b, t) {
+      return [
+        Math.round(a[0] + (b[0] - a[0]) * t),
+        Math.round(a[1] + (b[1] - a[1]) * t),
+        Math.round(a[2] + (b[2] - a[2]) * t),
+      ];
+    }
+
+    /**
+     * Phương trình tham số trái tim tinh chỉnh độ uốn riêng cho nửa trên (bo tròn mềm)
+     * và nửa dưới (thẳng bầu mượt, không bị bóp nhọn) — chỉnh trực tiếp qua CONFIG.HEART_SHAPE
+     */
+    function heartPoint(t, out) {
+      const sh = CONFIG.HEART_SHAPE;
+      const s = Math.sin(t);
+      const c = Math.cos(t);
+      const absS = s < 0 ? -s : s;
+      const power = 0.5 * (sh.TOP_CURVE + sh.BOTTOM_CURVE) + 0.5 * (sh.TOP_CURVE - sh.BOTTOM_CURVE) * c;
+      out.x = 16 * (s < 0 ? -1 : 1) * Math.pow(absS, power);
+      out.y = -(
+        13 * c -
+        sh.CLEFT_DEPTH * Math.cos(2 * t) -
+        sh.HARMONIC_3 * Math.cos(3 * t) -
+        sh.HARMONIC_4 * Math.cos(4 * t)
+      ) * sh.ASPECT_Y;
+    }
+
+    // Tự động đo biên dọc thực tế của hình trái tim để luôn căn giữa chuẩn khi đổi HEART_SHAPE
+    const heartMetrics = (() => {
+      let minY = Infinity;
+      let maxY = -Infinity;
+      const tmp = { x: 0, y: 0 };
+      for (let i = 0; i < 1024; i++) {
+        heartPoint((i / 1024) * TWO_PI, tmp);
+        if (tmp.y < minY) minY = tmp.y;
+        if (tmp.y > maxY) maxY = tmp.y;
+      }
+      return {
+        minY,
+        maxY,
+        height: maxY - minY,
+        visualCenterY: (minY + maxY) * 0.5,
+        radialOriginY: minY + (maxY - minY) * 0.45,
+      };
+    })();
+
+    const HEART_VISUAL_CENTER_Y = heartMetrics.visualCenterY;
+    const HEART_RADIAL_ORIGIN_Y = heartMetrics.radialOriginY;
+    const HEART_PARAM_HEIGHT = heartMetrics.height;
+    const HEART_BOTTOM_Y = heartMetrics.maxY;
+
+    function randomGaussian() {
+      let u = 0;
+      let v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(TWO_PI * v);
+    }
+
+    /** Khuếch tán hạt vào trong theo phân bố mũ cắt cụt (tránh dồn cục tại tâm) */
+    function scatterInsideLog(bx, by, beta, out, maxDepth = 0.92) {
+      const uMin = Math.exp(-maxDepth / beta);
+      const uRange = 1.0 - uMin;
+      const rBase = -beta * Math.log(uMin + Math.random() * uRange);
+      const rAltX = -beta * Math.log(uMin + Math.random() * uRange);
+      const rAltY = -beta * Math.log(uMin + Math.random() * uRange);
+      const rx = rBase * 0.66 + rAltX * 0.34;
+      const ry = rBase * 0.66 + rAltY * 0.34;
+      out.x = bx * (1 - rx);
+      out.y = by * (1 - ry);
+      out.depth = (rx + ry) * 0.5;
+    }
+
+    function isLowEndDevice() {
+      const cores = navigator.hardwareConcurrency || 4;
+      const memory = navigator.deviceMemory || 8;
+      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      return cores <= 2 || memory <= 2 || (isMobile && (cores <= 4 || memory <= 4));
+    }
+
+    // =========================================================================
+    // 3. BẢNG PHÂN BỐ ĐỀU ĐỘ DÀI CUNG & BẢNG SÓNG NHỊP TIM KHỚP VIDEO
+    // =========================================================================
+
+    function buildArcLengthTable(samples) {
+      const tVals = new Float32Array(samples + 1);
+      const cumLen = new Float32Array(samples + 1);
+      const p0 = { x: 0, y: 0 };
+      const p1 = { x: 0, y: 0 };
+
+      heartPoint(0, p0);
+      tVals[0] = 0;
+      cumLen[0] = 0;
+
+      for (let i = 1; i <= samples; i++) {
+        const t = (i / samples) * TWO_PI;
+        heartPoint(t, p1);
+        tVals[i] = t;
+        cumLen[i] = cumLen[i - 1] + Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        p0.x = p1.x;
+        p0.y = p1.y;
+      }
+
+      const total = cumLen[samples];
+      for (let i = 0; i <= samples; i++) {
+        cumLen[i] /= total;
+      }
+      return { tVals, cumLen, samples };
+    }
+
+    function sampleUniformArcT(table, u) {
+      const { tVals, cumLen, samples } = table;
+      let lo = 0;
+      let hi = samples;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cumLen[mid] < u) lo = mid + 1;
+        else hi = mid;
+      }
+      if (lo === 0) return 0;
+      const c0 = cumLen[lo - 1];
+      const c1 = cumLen[lo];
+      const frac = c1 > c0 ? (u - c0) / (c1 - c0) : 0;
+      return tVals[lo - 1] + (tVals[lo] - tVals[lo - 1]) * frac;
+    }
+
+    function buildHeartContour(pointCount) {
+      const cx = new Float32Array(pointCount);
+      const cy = new Float32Array(pointCount);
+      const pt = { x: 0, y: 0 };
+      for (let i = 0; i < pointCount; i++) {
+        const t = (i / pointCount) * TWO_PI;
+        heartPoint(t, pt);
+        cx[i] = pt.x;
+        cy[i] = pt.y - HEART_VISUAL_CENTER_Y;
+      }
+      return { cx, cy, count: pointCount };
+    }
+
+    function asymmetricPulse(phase, center, riseWidth, fallWidth) {
+      let d = phase - center;
+      if (d > 0.5) d -= 1.0;
+      if (d < -0.5) d += 1.0;
+      const w = d < 0 ? riseWidth : fallWidth;
+      const val = Math.exp(-(d * d) / (2 * w * w));
+      return val < 0.008 ? 0 : (val - 0.008) / 0.992;
+    }
+
+    const PULSE_LUT_SIZE = 1024;
+    const PULSE_LUT_MASK = PULSE_LUT_SIZE - 1;
+    const BEAT_SNAP_PHASE = 0.42;
+
+    function buildVideoMatchedLUTs() {
+      const heartScaleOffsetLut = new Float32Array(PULSE_LUT_SIZE);
+      const centerBulgeLut = new Float32Array(PULSE_LUT_SIZE);
+      const haloBloomLut = new Float32Array(PULSE_LUT_SIZE);
+      const glowEnergyLut = new Float32Array(PULSE_LUT_SIZE);
+
+      for (let i = 0; i < PULSE_LUT_SIZE; i++) {
+        const p = i / PULSE_LUT_SIZE;
+
+        // 1) Phồng êm một nhịp trước khi đập (đỉnh ở pha 0.27)
+        const swellNorm = asymmetricPulse(p, 0.27, 0.115, 0.062);
+        const swell = swellNorm * CONFIG.BEAT_SWELL_AMP;
+
+        // 2) Đập duy nhất 1 nhịp sắc nét rồi hồi êm về nghỉ (đã bỏ hoàn toàn nhịp đập nhẹ lần 2)
+        const contractMainNorm = asymmetricPulse(p, 0.44, 0.036, 0.140);
+        heartScaleOffsetLut[i] = swell - contractMainNorm * CONFIG.BEAT_CONTRACT_AMP;
+
+        // 3) Hiệu ứng nhô khối 3D ở giữa trái tim: nhô lên 1 lần duy nhất đồng bộ nhịp đập rồi hạ êm
+        const bulgeRise = asymmetricPulse(p, 0.47, 0.042, 0.155);
+        centerBulgeLut[i] = bulgeRise - swellNorm * 0.44;
+
+        // 4) Sóng bung rộng đám chấm đỏ ngoài viền: bung 1 lần duy nhất rồi thu gọn sạch
+        const bloomMain = asymmetricPulse(p, 0.49, 0.048, 0.155);
+        haloBloomLut[i] = bloomMain;
+
+        // 5) Năng lượng ánh sáng tổng thể (1 nhịp mượt duy nhất)
+        glowEnergyLut[i] = Math.max(swellNorm * 0.35, bloomMain * 0.95);
+      }
+
+      return { heartScaleOffsetLut, centerBulgeLut, haloBloomLut, glowEnergyLut };
+    }
+
+    // =========================================================================
+    // 4. SPRITE ATLAS KIM TUYẾN SẮC NÉT & CHÂN THỰC (CHIA 2 LỚP VẼ KHÔNG CHÁY TRẮNG)
+    // =========================================================================
+
+    const SPRITE_STEPS = 24;
+    const SPRITE_TILE = 64;
+    const SPRITE_HALF = SPRITE_TILE / 2;
+
+    function createParticleSpriteAtlas() {
+      const atlas = document.createElement('canvas');
+      atlas.width = SPRITE_STEPS * SPRITE_TILE;
+      atlas.height = SPRITE_TILE;
+      const sctx = atlas.getContext('2d');
+
+      const rgbOuter = hexToRgb(CONFIG.COLORS.OUTER);
+      const rgbMiddle = hexToRgb(CONFIG.COLORS.MIDDLE);
+      const rgbInner = hexToRgb(CONFIG.COLORS.INNER);
+      const rgbGlow = hexToRgb(CONFIG.COLORS.GLOW);
+      const rgbPeak = lerpRgb(rgbInner, [255, 242, 246], 0.42);
+
+      for (let i = 0; i < SPRITE_STEPS; i++) {
+        let rgb;
+        if (i <= 9) {
+          rgb = lerpRgb(rgbOuter, rgbMiddle, i / 9);
+        } else if (i <= 18) {
+          rgb = lerpRgb(rgbMiddle, rgbInner, (i - 9) / 9);
+        } else {
+          rgb = lerpRgb(rgbInner, rgbPeak, (i - 18) / (SPRITE_STEPS - 1 - 18));
+        }
+
+        const cx = i * SPRITE_TILE + SPRITE_HALF;
+        const cy = SPRITE_HALF;
+        const haloRgb = lerpRgb(rgb, rgbGlow, 0.35);
+
+        // Chấm kim tuyến lõi đặc sắc nét (rõ từng hạt như ảnh thực tế) + viền mềm cực mảnh
+        const grad = sctx.createRadialGradient(cx, cy, 0, cx, cy, SPRITE_HALF);
+        grad.addColorStop(0.0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 1.0)`);
+        grad.addColorStop(0.50, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.96)`);
+        grad.addColorStop(0.66, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.28)`);
+        grad.addColorStop(0.86, `rgba(${haloRgb[0]}, ${haloRgb[1]}, ${haloRgb[2]}, 0.05)`);
+        grad.addColorStop(1.0, `rgba(${haloRgb[0]}, ${haloRgb[1]}, ${haloRgb[2]}, 0.0)`);
+
+        sctx.fillStyle = grad;
+        sctx.fillRect(i * SPRITE_TILE, 0, SPRITE_TILE, SPRITE_TILE);
+      }
+
+      return atlas;
+    }
+
+    // =========================================================================
+    // 5. KHỞI TẠO HỆ HẠT + THÔNG SỐ BAY 3D TỪ MẮT NGƯỜI DÙNG (TYPED ARRAYS)
+    // =========================================================================
+
+    const canvas = document.getElementById('heart-canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const textEl = document.getElementById('heart-text');
+
+    const bgRgb = hexToRgb(CONFIG.COLORS.BACKGROUND);
+    const glowRgb = hexToRgb(CONFIG.COLORS.GLOW);
+
+    const BG_SOLID_STYLE = CONFIG.COLORS.BACKGROUND;
+    const BG_TRAIL_NORMAL = `rgba(${bgRgb[0]}, ${bgRgb[1]}, ${bgRgb[2]}, ${CONFIG.TRAIL_ALPHA})`;
+    const BG_TRAIL_INTRO = `rgba(${bgRgb[0]}, ${bgRgb[1]}, ${bgRgb[2]}, ${CONFIG.INTRO_TRAIL_ALPHA})`;
+
+    const arcTable = buildArcLengthTable(2048);
+    const heartContour = buildHeartContour(128);
+    const {
+      heartScaleOffsetLut,
+      centerBulgeLut,
+      haloBloomLut,
+      glowEnergyLut,
+    } = buildVideoMatchedLUTs();
+    const spriteAtlas = createParticleSpriteAtlas();
+
+    const PARTICLE_COUNT = isLowEndDevice()
+      ? CONFIG.PARTICLE_COUNT_LOW
+      : CONFIG.PARTICLE_COUNT;
+
+    const baseX = new Float32Array(PARTICLE_COUNT);
+    const baseY = new Float32Array(PARTICLE_COUNT);
+    const bloomDx = new Float32Array(PARTICLE_COUNT);
+    const bloomDy = new Float32Array(PARTICLE_COUNT);
+    const restAlpha = new Float32Array(PARTICLE_COUNT);
+    const normDist = new Float32Array(PARTICLE_COUNT);
+    const radiusArr = new Float32Array(PARTICLE_COUNT);
+    const baseAlpha = new Float32Array(PARTICLE_COUNT);
+    const alphaWeight = new Float32Array(PARTICLE_COUNT);
+    const colorIdx = new Uint8Array(PARTICLE_COUNT);
+    const twinkleSpeed = new Float32Array(PARTICLE_COUNT);
+    const twinklePhase = new Float32Array(PARTICLE_COUNT);
+    const driftSpeed = new Float32Array(PARTICLE_COUNT);
+    const driftPhaseX = new Float32Array(PARTICLE_COUNT);
+    const driftPhaseY = new Float32Array(PARTICLE_COUNT);
+    const driftAmp = new Float32Array(PARTICLE_COUNT);
+    // 0: viền tim, 1: dải dày trong, 2: lòng & tâm tim, 3: viền chấm đỏ mảnh lúc nghỉ, 4: đám chấm đỏ bung khi đập
+    const layerArr = new Uint8Array(PARTICLE_COUNT);
+    // 1 = hạt kim tuyến sáng vẽ ở lượt 'lighter' phát sáng, 0 = hạt nền đậm vẽ ở lượt 'source-over' sắc nét
+    const isAdditiveSpark = new Uint8Array(PARTICLE_COUNT);
+    // Chiều sâu Z khởi đầu (âm = ngay sát mắt người dùng) & độ trễ cho hiệu ứng bay 3D lần đầu
+    const introStartZ = new Float32Array(PARTICLE_COUNT);
+    const introDelay = new Float32Array(PARTICLE_COUNT);
+    const introJitterX = new Float32Array(PARTICLE_COUNT);
+    const introJitterY = new Float32Array(PARTICLE_COUNT);
+
+    function initParticles() {
+      const rimEnd = Math.floor(PARTICLE_COUNT * CONFIG.RIM_CORE_RATIO);
+      const bandEnd = rimEnd + Math.floor(PARTICLE_COUNT * CONFIG.INNER_BAND_RATIO);
+      const centerEnd = bandEnd + Math.floor(PARTICLE_COUNT * CONFIG.CENTER_FILL_RATIO);
+      const fringeEnd = centerEnd + Math.floor(PARTICLE_COUNT * CONFIG.REST_FRINGE_RATIO);
+      const bloomSpreadScale = Math.max(0.2, CONFIG.OUTER_BLOOM_SPREAD);
+      const bloomDensity = Math.max(0, Math.min(1, CONFIG.OUTER_BLOOM_DENSITY));
+      const activeBloomEnd = fringeEnd + Math.floor((PARTICLE_COUNT - fringeEnd) * bloomDensity);
+
+      const pt = { x: 0, y: 0 };
+      const sc = { x: 0, y: 0, depth: 0 };
+      const rMin = CONFIG.PARTICLE_RADIUS_MIN;
+      const rRange = CONFIG.PARTICLE_RADIUS_MAX - rMin;
+      const aMin = CONFIG.PARTICLE_ALPHA_MIN;
+      const aRange = CONFIG.PARTICLE_ALPHA_MAX - aMin;
+      const nMin = CONFIG.IDLE_NOISE_MIN;
+      const nRange = CONFIG.IDLE_NOISE_MAX - nMin;
+
+      const originOffsetY = HEART_RADIAL_ORIGIN_Y - HEART_VISUAL_CENTER_Y;
+      const tipStart = HEART_BOTTOM_Y * 0.54;
+      const tipSpan = Math.max(1, HEART_BOTTOM_Y - tipStart);
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        // Pha chút biến điệu hữu cơ nhẹ dọc t để tạo các cụm kim tuyến tự nhiên như ảnh thực tế
+        let uArc = Math.random();
+        const t = sampleUniformArcT(arcTable, uArc);
+        heartPoint(t, pt);
+
+        const bx = pt.x;
+        const by = pt.y - HEART_RADIAL_ORIGIN_Y;
+        const bLen = Math.hypot(bx, by) || 1;
+        const bNorm = Math.min(1, bLen / 15.0);
+        const cleftDim = 0.56 + 0.44 * bNorm;
+
+        // Cụm ánh sáng hữu cơ dọc đường cong (tạo chất lấp lánh không bị quá phẳng)
+        const clusterWave = 0.84 + 0.30 * Math.sin(t * 17.0 + 0.5) * Math.cos(t * 9.0 - 0.3);
+
+        let relX = bx;
+        let relY = by;
+        let bDx = 0;
+        let bDy = 0;
+        let rAlpha = 1.0;
+        let radialRatio = 1.0;
+        let layer = 0;
+        let cNorm = 0.5;
+        let weight = 0.65;
+        let rad = rMin + Math.random() * rRange;
+        let spark = 0;
+
+        if (i < rimEnd) {
+          // --- LỚP 0: VIỀN TRÁI TIM DÀY SẮC NÉT, RỰC HỒNG SAN HÔ (21%) ---
+          layer = 0;
+          scatterInsideLog(bx, by, 0.055, sc);
+          const jAmp = 0.25;
+          relX = sc.x + randomGaussian() * jAmp;
+          relY = sc.y + randomGaussian() * jAmp;
+          radialRatio = Math.max(0.05, 1 - sc.depth);
+
+          const isHero = Math.random() < 0.28;
+          spark = isHero ? 1 : 0;
+          cNorm = isHero
+            ? 0.74 + Math.random() * 0.26
+            : Math.min(0.80, Math.max(0.32, 0.48 + (1 - sc.depth * 2.5) * 0.24 + (Math.random() - 0.5) * 0.20));
+
+          rad = rMin + Math.random() * rRange * (isHero ? 1.05 : 0.90);
+          weight = (isHero ? 0.52 : 0.86) * cleftDim * Math.min(1.15, clusterWave);
+        } else if (i < bandEnd) {
+          // --- LỚP 1: DẢI HẠT DÀY MỊN PHỦ SÂU VÀO CÁNH & THÂN TIM (27%) ---
+          // Tạo độ căng mọng, dày đặc rực rỡ giống ảnh mẫu thực tế (Image 1)
+          layer = 1;
+          scatterInsideLog(bx, by, 0.195, sc);
+          const jAmp = 0.36;
+          relX = sc.x + randomGaussian() * jAmp;
+          relY = sc.y + randomGaussian() * jAmp;
+          radialRatio = Math.max(0.05, 1 - sc.depth);
+
+          const nearRim = Math.max(0, Math.min(1, 1 - sc.depth * 1.55));
+          const isHero = Math.random() < 0.22;
+          spark = isHero ? 1 : 0;
+          cNorm = isHero
+            ? 0.70 + Math.random() * 0.28
+            : Math.min(0.74, Math.max(0.18, 0.28 + nearRim * 0.40 + (Math.random() - 0.5) * 0.22));
+
+          rad = rMin + Math.random() * rRange * (0.76 + 0.26 * nearRim);
+          weight = (isHero ? 0.46 : 0.78) * (0.58 + 0.42 * nearRim) * (0.80 + 0.20 * bNorm);
+        } else if (i < centerEnd) {
+          // --- LỚP 2: LÒNG TIM & TÂM TIM (21%) — DÀY VỪA LÚC NGHỈ, NHÔ KHỐI 3D RÕ RỆT LÚC ĐẬP ---
+          layer = 2;
+          scatterInsideLog(bx, by, 0.56, sc, 0.985);
+          const jAmp = 0.56;
+          relX = sc.x + randomGaussian() * jAmp;
+          relY = sc.y + randomGaussian() * jAmp;
+          radialRatio = Math.max(0.03, 1 - sc.depth);
+
+          const depthKeep = Math.max(0.26, Math.min(1, 1 - sc.depth * 0.64));
+          const isHero = Math.random() < 0.20;
+          spark = isHero ? 1 : 0;
+          cNorm = isHero
+            ? 0.66 + Math.random() * 0.28
+            : Math.min(0.68, Math.max(0.12, 0.20 + depthKeep * 0.42 + (Math.random() - 0.5) * 0.24));
+
+          rad = rMin + Math.random() * rRange * (0.68 + 0.32 * depthKeep);
+          weight = (isHero ? 0.42 : 0.72) * (0.42 + 0.58 * depthKeep);
+        } else if (i < fringeEnd) {
+          // --- LỚP 3: VIỀN CHẤM ĐỎ MẢNH BAO SÁT QUANH TIM NGAY TỪ LÚC ĐẦU (8%) ---
+          // Tạo đúng lớp lông vũ chấm đỏ ruby bao quanh trái tim lúc chưa đập như ảnh đính kèm 1!
+          layer = 3;
+          const tipTaper = pt.y > tipStart ? 1.0 - ((pt.y - tipStart) / tipSpan) * 0.20 : 1.0;
+
+          // Cách viền tim chính một khe thở siêu mảnh (~0.032) rồi trải đều lởm chởm tới ~0.105
+          const restSpread = (0.034 + Math.pow(Math.random(), 1.15) * 0.072) * tipTaper;
+          const fringeJitter = 0.28 + restSpread * 1.4;
+          relX = bx * (1.0 + restSpread) + randomGaussian() * fringeJitter;
+          relY = by * (1.0 + restSpread) + randomGaussian() * fringeJitter;
+
+          // Khi tim đập, chính lớp viền đỏ này cũng bung mở nhẹ theo OUTER_BLOOM_SPREAD
+          const extraBeatSpread = (0.11 + Math.random() * 0.14) * tipTaper * bloomSpreadScale;
+          bDx = bx * extraBeatSpread + randomGaussian() * (0.62 * bloomSpreadScale);
+          bDy = by * extraBeatSpread + randomGaussian() * (0.62 * bloomSpreadScale);
+
+          radialRatio = 1.0 + restSpread;
+          rAlpha = 1.0; // LUÔN HIỆN từ lúc đầu (tạo viền chấm đỏ chân thực như ảnh mẫu 1!)
+
+          // Sắc đỏ ruby thẫm đặc trưng của viền ngoài (#c81c4a → #e83264)
+          const outFringe = Math.min(1, (restSpread - 0.03) / 0.075);
+          spark = Math.random() < 0.18 ? 1 : 0;
+          cNorm = Math.max(0.0, Math.min(0.42, (1 - outFringe * 0.65) * 0.34 + (Math.random() - 0.5) * 0.18));
+
+          rad = rMin + Math.random() * rRange * 0.90;
+          weight = (spark ? 0.48 : 0.84) * (0.68 + (1 - outFringe) * 0.32);
+        } else {
+          // --- LỚP 4: ĐÁM CHẤM ĐỎ-HỒNG BUNG RA CHỈ KHI TIM ĐẬP (kiểm soát bởi OUTER_BLOOM_SPREAD & OUTER_BLOOM_DENSITY) ---
+          layer = 4;
+          const u = Math.random();
+          const isOuterMist = u > 0.76;
+          const tipTaper = pt.y > tipStart ? 1.0 - ((pt.y - tipStart) / tipSpan) * 0.25 : 1.0;
+
+          // Nằm thu gọn ẩn sát viền ngoài lúc nghỉ
+          const startScale = 1.01 + Math.random() * 0.035;
+          relX = bx * startScale + randomGaussian() * 0.20;
+          relY = by * startScale + randomGaussian() * 0.20;
+
+          // Độ rộng bung tỉ lệ trực tiếp theo CONFIG.OUTER_BLOOM_SPREAD
+          const targetSpread =
+            (isOuterMist
+              ? 0.22 + Math.pow(Math.random(), 1.45) * 0.18
+              : 0.025 + Math.pow(Math.random(), 1.05) * 0.22) * tipTaper * bloomSpreadScale;
+
+          const cloudJitter = (0.42 + targetSpread * 1.45) * Math.max(0.65, bloomSpreadScale);
+          const targetX = bx * (1.0 + targetSpread) + randomGaussian() * cloudJitter;
+          const targetY = by * (1.0 + targetSpread) + randomGaussian() * cloudJitter;
+
+          bDx = targetX - relX;
+          bDy = targetY - relY;
+
+          const outNorm = Math.min(1, targetSpread / Math.max(0.12, 0.36 * bloomSpreadScale));
+          radialRatio = 1.0 + outNorm * 0.34;
+          rAlpha = 0.0; // Ẩn sạch khi chưa đập, chỉ bung ra theo nhịp đập
+
+          // Các hạt vượt ngưỡng OUTER_BLOOM_DENSITY sẽ đặt layer = 255 (không vẽ) để chỉnh độ dày trực tiếp
+          if (i >= activeBloomEnd) {
+            layer = 255;
+          }
+
+          const isHero = Math.random() < 0.20;
+          spark = isHero ? 1 : 0;
+          cNorm = isHero
+            ? 0.60 + Math.random() * 0.28
+            : Math.max(0.02, Math.min(0.54, (1 - outNorm * 0.62) * 0.44 + (Math.random() - 0.5) * 0.20));
+
+          rad = rMin + Math.random() * rRange * (isOuterMist ? 0.80 : 0.96);
+          weight = (isHero ? 0.46 : 0.76) * (0.55 + (1 - outNorm) * 0.45);
+        }
+
+        baseX[i] = relX;
+        baseY[i] = relY + originOffsetY;
+        bloomDx[i] = bDx;
+        bloomDy[i] = bDy;
+        restAlpha[i] = rAlpha;
+        normDist[i] = radialRatio;
+        radiusArr[i] = rad;
+        baseAlpha[i] = aMin + Math.random() * aRange;
+        alphaWeight[i] = weight;
+        colorIdx[i] = Math.round(cNorm * 18);
+        isAdditiveSpark[i] = spark;
+
+        twinkleSpeed[i] = 1.8 + Math.random() * 5.2;
+        twinklePhase[i] = Math.random() * TWO_PI;
+
+        driftSpeed[i] = 0.9 + Math.random() * 1.7;
+        driftPhaseX[i] = Math.random() * TWO_PI;
+        driftPhaseY[i] = Math.random() * TWO_PI;
+        driftAmp[i] = (nMin + Math.random() * nRange) * (layer >= 3 ? 1.35 : 1.0);
+
+        layerArr[i] = layer;
+
+        // --- THÔNG SỐ BAY 3D TỪ MẮT NGƯỜI DÙNG VÀO MÀN HÌNH (CHỈ CHẠY LẦN ĐẦU) ---
+        // z âm gần -focalLength nghĩa là xuất phát ngay quanh/phía sau tầm mắt người xem,
+        // bay thẳng vào trong mặt phẳng màn hình (z = 0) hội tụ thành hình trái tim!
+        introStartZ[i] = -(250 + Math.random() * 145);
+        // Độ trễ nhẹ hữu cơ (0 → 0.26) để các hạt nối đuôi nhau lao thành dòng sao 3D tự nhiên
+        introDelay[i] = Math.random() * 0.24 + (layer === 2 ? 0.05 : 0);
+        // Độ tỏa nhẹ lúc mới xuất phát sát mắt để dòng hạt tràn khắp tầm nhìn
+        introJitterX[i] = randomGaussian() * 2.2;
+        introJitterY[i] = randomGaussian() * 2.2;
+      }
+    }
+
+    initParticles();
+
+    // =========================================================================
+    // 6. BỤI SAO BAY NHẸ THEO NHỊP & HẠT NỔ KHI CLICK/CHẠM (POOL TÁI SỬ DỤNG)
+    // =========================================================================
+
+    const SPRAY_POOL_SIZE = 560;
+    const sprayActive = new Uint8Array(SPRAY_POOL_SIZE);
+    const sprayX = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayY = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayVx = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayVy = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayAge = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayLife = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayRad = new Float32Array(SPRAY_POOL_SIZE);
+    const sprayColor = new Uint8Array(SPRAY_POOL_SIZE);
+    const sprayAlpha = new Float32Array(SPRAY_POOL_SIZE);
+    let sprayCursor = 0;
+
+    function spawnBeatParticleWave(count, speedMult, lifeScale) {
+      const pt = { x: 0, y: 0 };
+      const originOffsetY = HEART_RADIAL_ORIGIN_Y - HEART_VISUAL_CENTER_Y;
+      const tipStart = HEART_BOTTOM_Y * 0.54;
+      const tipSpan = Math.max(1, HEART_BOTTOM_Y - tipStart);
+
+      for (let i = 0; i < count; i++) {
+        const idx = sprayCursor;
+        sprayCursor = (sprayCursor + 1) % SPRAY_POOL_SIZE;
+
+        const t = sampleUniformArcT(arcTable, Math.random());
+        heartPoint(t, pt);
+        const bx = pt.x;
+        const by = pt.y - HEART_RADIAL_ORIGIN_Y;
+        const len = Math.hypot(bx, by) || 1;
+        const ux = bx / len;
+        const uy = by / len;
+
+        const tipTaper = pt.y > tipStart ? 1.0 - ((pt.y - tipStart) / tipSpan) * 0.24 : 1.0;
+        const startR = 1.03 + Math.random() * 0.08;
+        const speed = (38 + Math.random() * 72) * (heartScale / 10.5) * speedMult * tipTaper * Math.max(0.45, CONFIG.OUTER_BLOOM_SPREAD);
+
+        sprayActive[idx] = 1;
+        sprayAge[idx] = 0;
+        sprayLife[idx] = (0.44 + Math.random() * 0.28) * lifeScale;
+        sprayRad[idx] = (0.85 + Math.random() * 1.30) * CONFIG.OUTER_BLOOM_DOT_SCALE;
+        sprayColor[idx] = Math.floor(Math.random() * 14);
+        sprayAlpha[idx] = 0.60 + Math.random() * 0.40;
+
+        sprayX[idx] = centerX + (bx * startR + (Math.random() - 0.5) * 0.5) * heartScale;
+        sprayY[idx] = centerY + (by * startR + originOffsetY + (Math.random() - 0.5) * 0.5) * heartScale;
+        sprayVx[idx] = ux * speed + (Math.random() - 0.5) * 24;
+        sprayVy[idx] = uy * speed + (Math.random() - 0.5) * 24;
+      }
+    }
+
+    function spawnClickBurst(clickX, clickY) {
+      const count = CONFIG.CLICK_BURST_COUNT;
+      spawnBeatParticleWave(Math.floor(count * 0.72), 1.5, 1.35);
+
+      const localCount = Math.floor(count * 0.28);
+      for (let i = 0; i < localCount; i++) {
+        const idx = sprayCursor;
+        sprayCursor = (sprayCursor + 1) % SPRAY_POOL_SIZE;
+
+        const angle = Math.random() * TWO_PI;
+        const speed = 60 + Math.random() * 165;
+
+        sprayActive[idx] = 1;
+        sprayAge[idx] = 0;
+        sprayLife[idx] = 0.65 + Math.random() * 0.55;
+        sprayRad[idx] = 1.0 + Math.random() * 1.65;
+        sprayColor[idx] = 7 + Math.floor(Math.random() * 15);
+        sprayAlpha[idx] = 0.78 + Math.random() * 0.22;
+
+        sprayX[idx] = clickX;
+        sprayY[idx] = clickY;
+        sprayVx[idx] = Math.cos(angle) * speed;
+        sprayVy[idx] = Math.sin(angle) * speed;
+      }
+    }
+
+    // =========================================================================
+    // 7. QUẢN LÝ KÍCH THƯỚC MÀN HÌNH, RETINA DPR & DÒNG CHỮ
+    // =========================================================================
+
+    let viewWidth = window.innerWidth;
+    let viewHeight = window.innerHeight;
+    let dpr = 1;
+    let centerX = viewWidth * 0.5;
+    let centerY = viewHeight * 0.5;
+    let heartScale = 10;
+    let particleSizeComp = 1.0;
+
+    function setupTextContent() {
+      const str = (CONFIG.TEXT || '').trim();
+      if (!str) {
+        textEl.style.display = 'none';
+        return;
+      }
+      textEl.style.display = 'block';
+      textEl.style.color = CONFIG.COLORS.TEXT;
+      textEl.textContent = '';
+
+      const parts = str.split(/(❤|♥)/);
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part) continue;
+        if (part === '❤' || part === '♥') {
+          const span = document.createElement('span');
+          span.className = 'heart-glyph';
+          span.textContent = part + '\uFE0E';
+          textEl.appendChild(span);
+        } else {
+          textEl.appendChild(document.createTextNode(part));
+        }
+      }
+    }
+
+    function updateTextLayout() {
+      if (!CONFIG.TEXT || !CONFIG.TEXT.trim()) return;
+      const heartPixelWidth = HEART_PARAM_WIDTH * heartScale;
+      const fontSize = Math.max(15, Math.min(26, heartPixelWidth * 0.068));
+      textEl.style.fontSize = `${fontSize.toFixed(1)}px`;
+
+      if (CONFIG.TEXT_POSITION === 'center') {
+        textEl.style.left = `${centerX}px`;
+        textEl.style.top = `${centerY + heartScale * 0.5}px`;
+      } else {
+        const haloBottomY = centerY + (HEART_BOTTOM_Y - HEART_VISUAL_CENTER_Y) * heartScale * 1.28;
+        const margin = Math.max(26, heartScale * 2.2);
+        const safeY = Math.min(haloBottomY + margin, viewHeight - 28);
+        textEl.style.left = `${centerX}px`;
+        textEl.style.top = `${safeY}px`;
+      }
+    }
+
+    function handleResize() {
+      viewWidth = window.innerWidth;
+      viewHeight = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, CONFIG.MAX_DPR);
+
+      canvas.width = Math.floor(viewWidth * dpr);
+      canvas.height = Math.floor(viewHeight * dpr);
+      canvas.style.width = `${viewWidth}px`;
+      canvas.style.height = `${viewHeight}px`;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      centerX = viewWidth * 0.5;
+      const hasBelowText = Boolean(
+        CONFIG.TEXT && CONFIG.TEXT.trim() && CONFIG.TEXT_POSITION === 'below'
+      );
+      centerY = viewHeight * (hasBelowText ? 0.465 : 0.5);
+
+      const scaleByWidth = (viewWidth * CONFIG.HEART_WIDTH_RATIO) / HEART_PARAM_WIDTH;
+      const scaleByHeight = (viewHeight * CONFIG.HEART_MAX_HEIGHT_RATIO) / HEART_PARAM_HEIGHT;
+      heartScale = Math.min(scaleByWidth, scaleByHeight);
+
+      particleSizeComp = Math.max(0.74, Math.min(1.06, heartScale / 9.8));
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = BG_SOLID_STYLE;
+      ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+      updateTextLayout();
+    }
+
+    setupTextContent();
+    handleResize();
+    window.addEventListener('resize', handleResize);
+
+    // =========================================================================
+    // 8. TRẠNG THÁI CHUYỂN ĐỘNG & TƯƠNG TÁC CLICK / CHẠM
+    // =========================================================================
+
+    let elapsed = 0;
+    let beatPhase = 0;
+    let lastTimestamp = performance.now();
+
+    let clickWaveActive = false;
+    let clickWaveTime = 0;
+    const CLICK_WAVE_DURATION = 0.90;
+
+    function evalClickWave(t) {
+      if (t <= 0 || t >= CLICK_WAVE_DURATION) return 0;
+      const peakT = 0.14;
+      const d = t - peakT;
+      const w = d < 0 ? 0.055 : 0.21;
+      const val = Math.exp(-(d * d) / (2 * w * w));
+      return val < 0.01 ? 0 : (val - 0.01) / 0.99;
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      // Cho phép tương tác ngay sau khi hiệu ứng bay vào hoàn tất
+      if (elapsed < CONFIG.INTRO_FLY_DURATION * 0.75) return;
+      clickWaveActive = true;
+      clickWaveTime = 0.001;
+      spawnClickBurst(e.clientX, e.clientY);
+    });
+
+    // =========================================================================
+    // 9. VẼ HÀO QUANG NỀN, ÁNH KHỐI 3D GIỮA TIM & BỤI SAO PHỤ
+    // =========================================================================
+
+    function traceHeartPath(scalePx) {
+      const { cx, cy, count } = heartContour;
+      ctx.beginPath();
+      ctx.moveTo(centerX + cx[0] * scalePx, centerY + cy[0] * scalePx);
+      for (let i = 1; i < count; i++) {
+        ctx.lineTo(centerX + cx[i] * scalePx, centerY + cy[i] * scalePx);
+      }
+      ctx.closePath();
+    }
+
+    function drawHeartAmbientGlow(heartScaleMult, glowBoost, centerBulgeVal, introAlphaMult) {
+      if (introAlphaMult <= 0.01) return;
+      const auraScale = heartScale * heartScaleMult;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.shadowColor = CONFIG.COLORS.GLOW;
+      ctx.shadowBlur = CONFIG.GLOW_BLUR * 2.2 * glowBoost;
+      ctx.lineWidth = Math.max(5, heartScale * 1.15);
+      ctx.strokeStyle = `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${(0.036 * glowBoost * introAlphaMult).toFixed(4)})`;
+
+      traceHeartPath(auraScale);
+      ctx.stroke();
+
+      // Ánh khối 3D mềm ngay giữa trái tim khi đập
+      if (centerBulgeVal > 0.02) {
+        ctx.shadowBlur = 0;
+        const domeRad = heartScale * 12.5 * (0.85 + centerBulgeVal * 0.22);
+        const domeCy = centerY - heartScale * 0.6 - centerBulgeVal * heartScale * 0.45;
+        const domeGrad = ctx.createRadialGradient(centerX, domeCy, 0, centerX, domeCy, domeRad);
+        const coreAlpha = 0.11 * centerBulgeVal * CONFIG.CENTER_BULGE_AMP * introAlphaMult;
+        domeGrad.addColorStop(0.0, `rgba(255, 152, 186, ${coreAlpha.toFixed(4)})`);
+        domeGrad.addColorStop(0.45, `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${(coreAlpha * 0.55).toFixed(4)})`);
+        domeGrad.addColorStop(1.0, `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, 0.0)`);
+        ctx.fillStyle = domeGrad;
+        ctx.beginPath();
+        ctx.arc(centerX, domeCy, domeRad, 0, TWO_PI);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function updateAndDrawSprayParticles(dt) {
+      const drag = Math.exp(-2.6 * dt);
+
+      for (let i = 0; i < SPRAY_POOL_SIZE; i++) {
+        if (!sprayActive[i]) continue;
+
+        sprayAge[i] += dt;
+        const lifeFrac = sprayAge[i] / sprayLife[i];
+        if (lifeFrac >= 1) {
+          sprayActive[i] = 0;
+          continue;
+        }
+
+        sprayVx[i] *= drag;
+        sprayVy[i] *= drag;
+        sprayX[i] += sprayVx[i] * dt;
+        sprayY[i] += sprayVy[i] * dt;
+
+        const fadeIn = Math.min(1, lifeFrac * 7);
+        const fadeOut = Math.pow(1 - lifeFrac, 1.7);
+        const size = sprayRad[i] * particleSizeComp * (3.1 + Math.sin(lifeFrac * Math.PI) * 1.2);
+        const half = size * 0.5;
+
+        ctx.globalAlpha = fadeIn * fadeOut * sprayAlpha[i];
+        ctx.drawImage(
+          spriteAtlas,
+          sprayColor[i] * SPRITE_TILE,
+          0,
+          SPRITE_TILE,
+          SPRITE_TILE,
+          sprayX[i] - half,
+          sprayY[i] - half,
+          size,
+          size
+        );
+      }
+    }
+
+    // =========================================================================
+    // 10. VÒNG LẶP HOẠT ẢNH CHÍNH (60FPS, CHUYỂN TIẾP LIỀN MẠCH TỪ PHA BAY 3D VÀO NHỊP ĐẬP)
+    // =========================================================================
+
+    // Nhịp đập bắt đầu gối đầu nhẹ vào cuối pha bay 3D để chuyển tiếp liền mạch, không bị khựng lại
+    const BEAT_START_TIME = Math.max(0, CONFIG.INTRO_FLY_DURATION - CONFIG.INTRO_BLEND_OVERLAP);
+    const BEAT_FADE_IN_DUR = Math.max(0.25, CONFIG.INTRO_BLEND_OVERLAP);
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min((now - lastTimestamp) / 1000, 0.05);
+      lastTimestamp = now;
+      elapsed += dt;
+
+      // Xác định giai đoạn xuất hiện lần đầu (chỉ chạy đúng 1 lần khi mở trang)
+      const isIntroFlying = elapsed < CONFIG.INTRO_FLY_DURATION;
+      const introNorm = isIntroFlying ? elapsed / CONFIG.INTRO_FLY_DURATION : 1.0;
+
+      // Gối đầu mượt nhịp đập vào đoạn cuối pha bay 3D (không khựng đứng hình giữa 2 animation)
+      const cycleDuration = 60 / CONFIG.BPM;
+      const prevPhase = beatPhase;
+      let beatBlend = 0;
+      if (elapsed > BEAT_START_TIME) {
+        beatPhase = (beatPhase + dt / cycleDuration) % 1;
+        const bT = Math.min(1, (elapsed - BEAT_START_TIME) / BEAT_FADE_IN_DUR);
+        beatBlend = bT * bT * (3 - 2 * bT); // smoothstep C1: tăng mượt từ 0 → 1 không giật cục
+      }
+
+      const crossedBeatSnap =
+        elapsed > BEAT_START_TIME &&
+        ((prevPhase < BEAT_SNAP_PHASE && beatPhase >= BEAT_SNAP_PHASE) ||
+          (prevPhase > beatPhase && (BEAT_SNAP_PHASE >= prevPhase || BEAT_SNAP_PHASE <= beatPhase)));
+
+      if (crossedBeatSnap) {
+        const sprayCnt = Math.round(CONFIG.BEAT_SPRAY_COUNT * Math.max(0.2, CONFIG.OUTER_BLOOM_DENSITY));
+        spawnBeatParticleWave(sprayCnt, 1.0, 1.0);
+      }
+
+      if (clickWaveActive) {
+        clickWaveTime += dt;
+        if (clickWaveTime >= CLICK_WAVE_DURATION) {
+          clickWaveActive = false;
+          clickWaveTime = 0;
+        }
+      }
+
+      const centerLutIdx = (beatPhase * PULSE_LUT_SIZE) & PULSE_LUT_MASK;
+      const globalScaleOffset = heartScaleOffsetLut[centerLutIdx] * beatBlend;
+      const globalCenterBulge = centerBulgeLut[centerLutIdx] * beatBlend;
+      const globalGlow = glowEnergyLut[centerLutIdx] * beatBlend;
+      const clickVal = clickWaveActive ? evalClickWave(clickWaveTime) : 0;
+
+      const globalHeartScaleMult = 1.0 + globalScaleOffset - clickVal * 0.06;
+      const globalGlowBoost = 1.0 + Math.min(1.4, globalGlow + clickVal) * CONFIG.BEAT_GLOW_BOOST;
+      const activeCenterBulge = Math.min(1.2, Math.max(0, globalCenterBulge + clickVal * 1.1));
+
+      // --- BƯỚC 1: PHỦ NỀN TỐI (Chuyển mượt độ mờ trail từ 0.42 → 0.84 thay vì nhảy đột ngột 1 frame) ---
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      if (isIntroFlying) {
+        const trT = Math.max(0, Math.min(1, (introNorm - 0.48) / 0.52));
+        const trSmooth = trT * trT * (3 - 2 * trT);
+        const curTrailAlpha =
+          CONFIG.INTRO_TRAIL_ALPHA + (CONFIG.TRAIL_ALPHA - CONFIG.INTRO_TRAIL_ALPHA) * trSmooth;
+        ctx.fillStyle = `rgba(${bgRgb[0]}, ${bgRgb[1]}, ${bgRgb[2]}, ${curTrailAlpha.toFixed(3)})`;
+      } else {
+        ctx.fillStyle = BG_TRAIL_NORMAL;
+      }
+      ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+      // --- BƯỚC 2: VẼ HÀO QUANG NỀN & ÁNH KHỐI 3D GIỮA TIM ---
+      const auraIntroFade = isIntroFlying ? Math.max(0, (introNorm - 0.65) / 0.35) : 1.0;
+      drawHeartAmbientGlow(globalHeartScaleMult, globalGlowBoost, activeCenterBulge, auraIntroFade);
+
+      // --- BƯỚC 3: VẼ TOÀN BỘ HẠT THEO 2 LƯỢT (pass 0: 'source-over' đậm rực chân thực; pass 1: 'lighter' kim tuyến phát sáng) ---
+      const waveDelay = CONFIG.WAVE_DELAY;
+      const glowBoostAmp = CONFIG.BEAT_GLOW_BOOST;
+      const focal = CONFIG.INTRO_FOCAL_LENGTH;
+      const flyDur = CONFIG.INTRO_FLY_DURATION;
+      const bloomDotScale = CONFIG.OUTER_BLOOM_DOT_SCALE;
+
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.globalCompositeOperation = pass === 0 ? 'source-over' : 'lighter';
+
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          if (isAdditiveSpark[i] !== pass) continue;
+
+          const layer = layerArr[i];
+          if (layer === 255) continue;
+          const dist = normDist[i];
+
+          let localX = 0;
+          let localY = 0;
+          let alpha = 0;
+          let drawSize = 0;
+          let cIdx = colorIdx[i];
+
+          if (layer === 4) {
+            // --- LỚP 4: ĐÁM CHẤM ĐỎ BUNG RỘNG KHI ĐẬP (ẩn sạch lúc đầu & khi nghỉ) ---
+            if (beatBlend <= 0.001) continue;
+
+            let hPhase = beatPhase - (dist - 1.0) * 0.065;
+            if (hPhase < 0) hPhase += 1.0;
+            const hIdx = (hPhase * PULSE_LUT_SIZE) & PULSE_LUT_MASK;
+            let bloom = haloBloomLut[hIdx] * beatBlend;
+
+            if (clickWaveActive) {
+              const delayedClick = evalClickWave(clickWaveTime - (dist - 1.0) * 0.08);
+              bloom = Math.min(1.25, bloom + delayedClick * 1.15);
+            }
+
+            const visibility = Math.pow(Math.min(1, bloom * 1.25), 0.78);
+            if (visibility < 0.015) continue;
+
+            const expandEase = 1.0 - Math.pow(1.0 - Math.min(1, bloom), 1.85);
+            const extraOvershoot = bloom > 1.0 ? (bloom - 1.0) * 0.42 : 0;
+            const expand = expandEase + extraOvershoot;
+            const anchorScale = 1.0 + globalScaleOffset * 0.45;
+
+            const tDrift = elapsed * driftSpeed[i];
+            const amp = driftAmp[i] * (0.45 + expand * 1.35);
+            localX = (baseX[i] * anchorScale + bloomDx[i] * expand) * heartScale + Math.sin(tDrift + driftPhaseX[i]) * amp;
+            localY = (baseY[i] * anchorScale + bloomDy[i] * expand) * heartScale + Math.cos(tDrift * 0.87 + driftPhaseY[i]) * amp;
+
+            const twinkle = 0.64 + 0.36 * Math.sin(elapsed * twinkleSpeed[i] + twinklePhase[i]);
+            alpha = baseAlpha[i] * alphaWeight[i] * twinkle * visibility;
+            const sizeGrow = (0.48 + expand * 0.68) * bloomDotScale;
+            drawSize = radiusArr[i] * particleSizeComp * 3.5 * sizeGrow;
+            cIdx = colorIdx[i] + ((bloom * 2.4 + 0.2) | 0);
+          } else if (layer === 3) {
+            // --- LỚP 3: VIỀN CHẤM ĐỎ MẢNH LUÔN ÔM SÁT QUANH TIM TỪ LÚC ĐẦU (như ảnh mẫu 1) ---
+            let hPhase = beatPhase - 0.025;
+            if (hPhase < 0) hPhase += 1.0;
+            let bloom = haloBloomLut[(hPhase * PULSE_LUT_SIZE) & PULSE_LUT_MASK] * beatBlend;
+            if (clickWaveActive) {
+              bloom = Math.min(1.25, bloom + evalClickWave(clickWaveTime - 0.02) * 1.1);
+            }
+
+            const expandEase = 1.0 - Math.pow(1.0 - Math.min(1, bloom), 1.85);
+            // Lúc phồng giãn nhẹ theo tim; lúc đập bung rộng hòa vào đám chấm đỏ ngoài!
+            const anchorScale = 1.0 + Math.max(0, globalScaleOffset) * 0.72 + Math.min(0, globalScaleOffset) * 0.28;
+
+            const tDrift = elapsed * driftSpeed[i];
+            const amp = driftAmp[i] * (0.85 + expandEase * 0.85);
+            localX = (baseX[i] * anchorScale + bloomDx[i] * expandEase) * heartScale + Math.sin(tDrift + driftPhaseX[i]) * amp;
+            localY = (baseY[i] * anchorScale + bloomDy[i] * expandEase) * heartScale + Math.cos(tDrift * 0.87 + driftPhaseY[i]) * amp;
+
+            const twinkle = 0.66 + 0.34 * Math.sin(elapsed * twinkleSpeed[i] + twinklePhase[i]);
+            alpha = baseAlpha[i] * alphaWeight[i] * twinkle * (0.92 + bloom * 0.32);
+            const fringeBeatSize = 1.0 + expandEase * (0.28 * bloomDotScale);
+            drawSize = radiusArr[i] * particleSizeComp * 3.25 * fringeBeatSize;
+            cIdx = colorIdx[i] + ((bloom * 2.0 + 0.2) | 0);
+          } else {
+            // --- LỚP 0, 1, 2: TRÁI TIM CHÍNH (DÀY RỰC RỠ + NHÔ KHỐI 3D Ở GIỮA KHI ĐẬP) ---
+            let localPhase = beatPhase - dist * waveDelay;
+            if (localPhase < 0) localPhase += 1.0;
+            const lutIdx = (localPhase * PULSE_LUT_SIZE) & PULSE_LUT_MASK;
+            let scaleOffset = heartScaleOffsetLut[lutIdx] * beatBlend;
+            let bulgeVal = centerBulgeLut[lutIdx] * beatBlend;
+            let localGlow = glowEnergyLut[lutIdx] * beatBlend;
+
+            if (clickWaveActive) {
+              const cw = evalClickWave(clickWaveTime - dist * 0.045);
+              scaleOffset -= cw * 0.085;
+              bulgeVal += cw * 1.1;
+              localGlow = Math.min(1.2, localGlow + cw * 0.9);
+            }
+
+            const innerMask = dist < 0.96 ? 1.0 - dist / 0.96 : 0;
+            const domeProfile = innerMask * innerMask;
+            const bulgeStrength = bulgeVal * CONFIG.CENTER_BULGE_AMP;
+
+            const centerPullRatio = 1.0 + innerMask * 1.55;
+            let scale = 1.0 + scaleOffset * centerPullRatio;
+            if (scale < 0.56) scale = 0.56;
+
+            const posBulge = bulgeStrength > 0 ? bulgeStrength : 0;
+            const domeLiftY = -posBulge * domeProfile * heartScale * 0.85;
+
+            const tDrift = elapsed * driftSpeed[i];
+            const amp = driftAmp[i];
+            localX = baseX[i] * scale * heartScale + Math.sin(tDrift + driftPhaseX[i]) * amp;
+            localY = baseY[i] * scale * heartScale + domeLiftY + Math.cos(tDrift * 0.87 + driftPhaseY[i]) * amp;
+
+            const twinkle = 0.64 + 0.36 * Math.sin(elapsed * twinkleSpeed[i] + twinklePhase[i]);
+            const centerBrightDelta =
+              bulgeStrength >= 0
+                ? bulgeStrength * domeProfile * 0.90
+                : bulgeStrength * domeProfile * 0.45;
+            const brightMult = Math.max(0.45, 0.95 + localGlow * glowBoostAmp + centerBrightDelta);
+            alpha = baseAlpha[i] * alphaWeight[i] * twinkle * brightMult;
+
+            const centerColorShift = posBulge * domeProfile * 3.6;
+            cIdx = colorIdx[i] + ((localGlow * 1.8 + centerColorShift + 0.2) | 0);
+
+            const perspectiveSizeBoost = 1.0 + posBulge * domeProfile * 0.52;
+            drawSize = radiusArr[i] * particleSizeComp * (3.35 + localGlow * 0.40) * perspectiveSizeBoost;
+          }
+
+          // --- PHÉP CHIẾU 3D BAY TỪ MẮT NGƯỜI DÙNG THẲNG VÀO MÀN HÌNH (CHỈ CHẠY 1 LẦN LÚC ĐẦU) ---
+          let px = centerX + localX;
+          let py = centerY + localY;
+
+          if (isIntroFlying) {
+            const d = introDelay[i];
+            const pLocal = (elapsed / flyDur - d) / (1.0 - d);
+            if (pLocal <= 0) continue; // Hạt chưa vượt qua mặt phẳng mắt
+            const clampedP = pLocal >= 1 ? 1 : pLocal;
+
+            // Gia tốc giảm mượt tự nhiên (bỏ đuôi lì quá dài để nối trơn vào nhịp phồng đầu tiên)
+            const easeOut = 1.0 - Math.pow(1.0 - clampedP, 3.1);
+            const curZ = introStartZ[i] * (1.0 - easeOut); // Từ ~-380px tiến về 0px (mặt màn hình)
+            const denom = focal + curZ;
+            if (denom <= 14) continue;
+
+            const persp = focal / denom; // Rất lớn khi gần mắt → hội tụ chính xác về 1.0 tại màn hình
+            const scatterFade = 1.0 - easeOut;
+            const worldX = localX + introJitterX[i] * heartScale * scatterFade;
+            const worldY = localY + introJitterY[i] * heartScale * scatterFade;
+
+            px = centerX + worldX * persp;
+            py = centerY + worldY * persp;
+
+            // Bỏ qua hạt còn nằm ngoài mép khung hình lúc mới lướt qua tầm mắt
+            if (px < -40 || px > viewWidth + 40 || py < -40 || py > viewHeight + 40) continue;
+
+            // Hạt ở gần mắt hiện lớn hơn & mờ dịu kiểu chiều sâu trường ảnh (DOF), rồi sắc nét khi đáp vào tim
+            const sizeScale3D = Math.min(3.4, persp);
+            drawSize *= sizeScale3D;
+            const eyeFadeIn = Math.min(1, clampedP * 3.2);
+            const nearEyeSoft = persp > 2.4 ? Math.max(0.28, 1.0 - (persp - 2.4) * 0.16) : 1.0;
+            alpha *= eyeFadeIn * nearEyeSoft;
+          }
+
+          if (alpha > 1.0) alpha = 1.0;
+          if (alpha < 0.01) continue;
+          if (cIdx >= SPRITE_STEPS) cIdx = SPRITE_STEPS - 1;
+
+          const half = drawSize * 0.5;
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(
+            spriteAtlas,
+            cIdx * SPRITE_TILE,
+            0,
+            SPRITE_TILE,
+            SPRITE_TILE,
+            px - half,
+            py - half,
+            drawSize,
+            drawSize
+          );
+        }
+      }
+
+      // --- BƯỚC 4: VẼ BỤI SAO PHỤ & HẠT NỔ CLICK ('lighter') ---
+      ctx.globalCompositeOperation = 'lighter';
+      updateAndDrawSprayParticles(dt);
+      ctx.globalAlpha = 1;
+
+      // --- BƯỚC 5: DÒNG CHỮ HIỆN DẦN SAU KHI BAY VÀO XONG & ĐẬP THEO NHỊP TIM ---
+      if (CONFIG.TEXT && CONFIG.TEXT.trim()) {
+        const textIntroFade = isIntroFlying ? Math.max(0, (introNorm - 0.72) / 0.28) : 1.0;
+        const textScale = 1.0 + (globalGlow + clickVal * 0.8) * 0.065;
+        const textOpacity = Math.min(1, (0.74 + (globalGlow + clickVal) * 0.26) * textIntroFade);
+        textEl.style.transform = `translate(-50%, -50%) scale(${textScale.toFixed(4)})`;
+        textEl.style.opacity = textOpacity.toFixed(3);
+      }
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+
+</html>
