@@ -13,7 +13,6 @@ A student is studying Information Technology at [UEH University](https://www.ueh
 
 <p>
   <img src="https://komarev.com/ghpvc/?username=datweb07&label=Views&color=f43f72&style=flat-square" alt="Profile Views" />
-  <img src="https://img.shields.io/badge/UEH-IT%20Student-161b22?style=flat-square&logo=bookstack&logoColor=ff6b8b" alt="UEH University" />
   <img src="https://img.shields.io/badge/Location-Vietnam-161b22?style=flat-square&logo=googlemaps&logoColor=ff6b8b" alt="Vietnam" />
 </p>
 
