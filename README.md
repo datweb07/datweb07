@@ -24,7 +24,15 @@ A student is studying Information Technology at [UEH University](https://www.ueh
 
 [![datweb07 on GitRanks: gitranks Skilled · level 4 of 5](https://gitranks.com/badge/user/datweb07/tier.svg?extra=level)](https://gitranks.com/profile/datweb07)
 
+[![Contributions rank](https://gitranks.com/badge/user/datweb07/rank.svg?by=contributions)](https://gitranks.com/profile/datweb07)
+
+[![Followers rank](https://gitranks.com/badge/user/datweb07/rank.svg?by=followers)](https://gitranks.com/profile/datweb07)
+
 <br clear="both" />
+
+![Productive Time](https://github-profile-summary-cards.vercel.app/api/cards/productive-time?username=datweb07&theme=default&utcOffset=7)
+
+[![GitHub Streak](https://streak-stats.demolab.com/?user=datweb07&hide_border=true)](https://git.io/streak-stats)
 
 <p>
   <img src="https://github.com/datweb07/github-stats/blob/master/generated/overview.svg#gh-dark-mode-only">
