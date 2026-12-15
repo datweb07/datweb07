@@ -30,10 +30,6 @@ A student is studying Information Technology at [UEH University](https://www.ueh
 
 <br clear="both" />
 
-![Productive Time](https://github-profile-summary-cards.vercel.app/api/cards/productive-time?username=datweb07&theme=default&utcOffset=7)
-
-[![GitHub Streak](https://streak-stats.demolab.com/?user=datweb07&hide_border=true)](https://git.io/streak-stats)
-
 <p>
   <img src="https://github.com/datweb07/github-stats/blob/master/generated/overview.svg#gh-dark-mode-only">
   <img src="https://github.com/datweb07/github-stats/blob/master/generated/languages.svg#gh-dark-mode-only">
